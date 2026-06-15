@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Smart Water Monitor</title>
+
+  <!-- Firebase SDK -->
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
+
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #f4f6f8;
+      --card: #ffffff;
+      --border: #e2e6ea;
+      --text: #1a1d23;
+      --muted: #6b7280;
+      --green: #1D9E75;
+      --green-light: #e1f5ee;
+      --amber: #BA7517;
+      --amber-light: #faeeda;
+      --red: #E24B4A;
+      --red-light: #fcebeb;
+      --blue: #378ADD;
+      --blue-light: #e6f1fb;
+      --radius: 12px;
+      --radius-sm: 8px;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+    }
+
+    /* HEADER */
+    header {
+      background: var(--card);
+      border-bottom: 1px solid var(--border);
+      padding: 0 1.5rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 60px;
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+    .logo {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 600;
+      font-size: 16px;
+      color: var(--text);
+    }
+    .logo-icon {
+      width: 32px;
+      height: 32px;
+      background: var(--green);
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .logo-icon svg { width: 18px; height: 18px; fill: white; }
+    .header-right { display: flex; align-items: center; gap: 10px; }
+    .chip {
+      font-size: 12px;
+      padding: 4px 10px;
+      border-radius: 99px;
+      font-weight: 500;
+    }
+    .chip-online { background: var(--green-light); color: var(--green); }
+    .chip-offline { background: #f0f0f0; color: var(--muted); }
+    .last-update { font-size: 12px; color: var(--muted); }
+
+    /* ALARM BANNER */
+    .alarm-banner {
+      display: none;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 1.5rem;
+      font-size: 14px;
+      font-weight: 500;
+    }
+    .alarm-banner.show { display: flex; }
+    .alarm-banner.bahaya { background: var(--red-light); color: var(--red); }
+    .alarm-banner.peringatan { background: var(--amber-light); color: var(--amber); }
+    .alarm-icon { font-size: 18px; }
+
+    /* MAIN LAYOUT */
+    main {
+      max-width: 900px;
+      margin: 0 auto;
+      padding: 1.5rem;
+      display: grid;
+      gap: 1rem;
+    }
+
+    /* METRIC CARDS ROW */
+    .metrics-row {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+      gap: 1rem;
+    }
+    .metric-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1.1rem 1.25rem;
+    }
+    .metric-label {
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 6px;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .metric-label svg { width: 14px; height: 14px; }
+    .metric-value {
+      font-size: 28px;
+      font-weight: 600;
+      line-height: 1;
+    }
+    .metric-value.green { color: var(--green); }
+    .metric-value.amber { color: var(--amber); }
+    .metric-value.red { color: var(--red); }
+    .metric-value.blue { color: var(--blue); }
+    .metric-sub {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+
+    /* TWO COLUMN */
+    .two-col {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1rem;
+    }
+    @media (max-width: 600px) { .two-col { grid-template-columns: 1fr; } }
+
+    /* CARD */
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1.25rem;
+    }
+    .card-title {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      margin-bottom: 1rem;
+    }
+
+    /* GAUGE */
+    .gauge-wrap { display: flex; flex-direction: column; align-items: center; }
+    .gauge-legend {
+      display: flex;
+      gap: 12px;
+      margin-top: 8px;
+    }
+    .legend-item { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--muted); }
+    .legend-dot { width: 8px; height: 8px; border-radius: 50%; }
+
+    /* RESERVOIR */
+    .reservoir-wrap { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+
+    /* STATUS BADGE */
+    .badge {
+      display: inline-block;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 3px 10px;
+      border-radius: 99px;
+    }
+    .badge-aman { background: var(--green-light); color: var(--green); }
+    .badge-peringatan { background: var(--amber-light); color: var(--amber); }
+    .badge-bahaya { background: var(--red-light); color: var(--red); }
+
+    /* LOG */
+    .log-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 0;
+      border-bottom: 1px solid var(--border);
+      font-size: 13px;
+      gap: 8px;
+    }
+    .log-item:last-child { border-bottom: none; }
+    .log-time { color: var(--muted); min-width: 42px; }
+    .log-msg { flex: 1; }
+
+    /* FIREBASE CONFIG FORM */
+    .config-card {
+      background: var(--blue-light);
+      border: 1px solid #b5d4f4;
+      border-radius: var(--radius);
+      padding: 1.25rem;
+    }
+    .config-title { font-size: 14px; font-weight: 600; color: var(--blue); margin-bottom: 12px; display: flex; align-items: center; gap: 6px; }
+    .config-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    @media (max-width: 500px) { .config-grid { grid-template-columns: 1fr; } }
+    .config-grid input {
+      width: 100%;
+      padding: 8px 10px;
+      border: 1px solid #b5d4f4;
+      border-radius: var(--radius-sm);
+      font-size: 13px;
+      background: white;
+      color: var(--text);
+      outline: none;
+    }
+    .config-grid input:focus { border-color: var(--blue); box-shadow: 0 0 0 2px rgba(55,138,221,0.15); }
+    .config-label { font-size: 11px; color: var(--blue); margin-bottom: 3px; font-weight: 500; }
+    .connect-btn {
+      margin-top: 10px;
+      width: 100%;
+      padding: 9px;
+      background: var(--blue);
+      color: white;
+      border: none;
+      border-radius: var(--radius-sm);
+      font-size: 14px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .connect-btn:hover { background: #185FA5; }
+
+    /* NOTIF BTN */
+    .notif-btn {
+      padding: 7px 14px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--card);
+      font-size: 13px;
+      cursor: pointer;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .notif-btn:hover { background: var(--bg); }
+
+    footer {
+      text-align: center;
+      padding: 1.5rem;
+      font-size: 12px;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <div class="logo-icon">
+      <svg viewBox="0 0 24 24"><path d="M12 2C9 7 5 10 5 14a7 7 0 0014 0c0-4-4-7-7-12z"/></svg>
+    </div>
+    Smart Water Monitor
+  </div>
+  <div class="header-right">
+    <span id="connChip" class="chip chip-offline">● Offline</span>
+    <button class="notif-btn" onclick="requestNotif()" id="notifBtn">
+      🔔 Aktifkan notifikasi
+    </button>
+  </div>
+</header>
+
+<div id="alarmBanner" class="alarm-banner">
+  <span class="alarm-icon">⚠️</span>
+  <span id="alarmMsg">Peringatan level air!</span>
+</div>
+
+<main>
+
+  <!-- FIREBASE CONFIG -->
+  <div class="config-card" id="configCard">
+    <div class="config-title">
+      🔧 Konfigurasi Firebase — isi sekali lalu klik Hubungkan
+    </div>
+    <div class="config-grid">
+      <div>
+        <div class="config-label">API Key</div>
+        <input id="cfgApiKey" type="text" placeholder="AIzaSy..." />
+      </div>
+      <div>
+        <div class="config-label">Database URL</div>
+        <input id="cfgDbUrl" type="text" placeholder="https://nama-project-default-rtdb.firebaseio.com" />
+      </div>
+      <div>
+        <div class="config-label">Path level air (Firebase)</div>
+        <input id="cfgPath" type="text" value="/reservoir" />
+      </div>
+      <div>
+        <div class="config-label">Tinggi reservoir (cm)</div>
+        <input id="cfgTinggi" type="number" value="20" />
+      </div>
+    </div>
+    <button class="connect-btn" onclick="connectFirebase()">🔗 Hubungkan ke Firebase</button>
+  </div>
+
+  <!-- METRIC CARDS -->
+  <div class="metrics-row">
+    <div class="metric-card">
+      <div class="metric-label">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2C9 7 5 10 5 14a7 7 0 0014 0c0-4-4-7-7-12z"/></svg>
+        Level air
+      </div>
+      <div class="metric-value green" id="valLevel">—</div>
+      <div class="metric-sub" id="valJarak">Jarak: — cm</div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-label">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a2 2 0 012 2v10a4 4 0 11-4 0V4a2 2 0 012-2z"/></svg>
+        Suhu
+      </div>
+      <div class="metric-value blue" id="valSuhu">—</div>
+      <div class="metric-sub">Suhu udara</div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-label">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7c3-3 6 0 9 0s6-3 9 0M3 12c3-3 6 0 9 0s6-3 9 0M3 17c3-3 6 0 9 0s6-3 9 0"/></svg>
+        Kelembapan
+      </div>
+      <div class="metric-value blue" id="valLembap">—</div>
+      <div class="metric-sub">Kelembapan udara</div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-label">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
+        Status
+      </div>
+      <div id="statusBadge" class="badge badge-aman" style="margin-top:4px;font-size:15px;">—</div>
+      <div class="metric-sub" id="lastUpdate">Update: —</div>
+    </div>
+  </div>
+
+  <!-- GAUGE + RESERVOIR -->
+  <div class="two-col">
+    <div class="card">
+      <div class="card-title">Gauge level air</div>
+      <div class="gauge-wrap">
+        <svg width="180" height="110" viewBox="0 0 180 110">
+          <path d="M15,100 A75,75 0 0,1 165,100" fill="none" stroke="#e2e6ea" stroke-width="16" stroke-linecap="round"/>
+          <path id="gaugeFill" d="M15,100 A75,75 0 0,1 165,100" fill="none" stroke="#1D9E75" stroke-width="16" stroke-linecap="round"
+            stroke-dasharray="236" stroke-dashoffset="236"/>
+          <text x="90" y="92" text-anchor="middle" font-size="26" font-weight="700" fill="#1a1d23" id="gaugeText">—</text>
+          <text x="90" y="108" text-anchor="middle" font-size="11" fill="#6b7280">level air reservoir</text>
+        </svg>
+        <div class="gauge-legend">
+          <div class="legend-item"><div class="legend-dot" style="background:var(--green)"></div>Aman (&lt;60%)</div>
+          <div class="legend-item"><div class="legend-dot" style="background:var(--amber)"></div>Peringatan (60–80%)</div>
+          <div class="legend-item"><div class="legend-dot" style="background:var(--red)"></div>Bahaya (&gt;80%)</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Visualisasi reservoir</div>
+      <div class="reservoir-wrap">
+        <svg width="90" height="130" viewBox="0 0 90 130">
+          <rect x="5" y="10" width="80" height="112" rx="6" fill="none" stroke="#e2e6ea" stroke-width="2.5"/>
+          <rect id="rsvWater" x="7.5" y="120" width="75" height="0" rx="3" fill="#1D9E75" opacity="0.75"/>
+          <line x1="5" y1="56.8" x2="14" y2="56.8" stroke="#e2e6ea" stroke-width="1.5"/>
+          <text x="17" y="60" font-size="9" fill="#6b7280">60%</text>
+          <line x1="5" y1="34.4" x2="14" y2="34.4" stroke="#e2e6ea" stroke-width="1.5"/>
+          <text x="17" y="38" font-size="9" fill="#6b7280">80%</text>
+          <rect x="32" y="0" width="26" height="12" rx="3" fill="#e2e6ea"/>
+          <rect x="38" y="120" width="14" height="12" rx="3" fill="#e2e6ea"/>
+          <rect x="0" y="55" width="5" height="22" rx="2" fill="#e2e6ea"/>
+        </svg>
+        <div id="rsvLabel" style="font-size:13px;color:var(--muted);">Level: —</div>
+        <div id="rsvEst" style="font-size:12px;color:var(--muted);">Estimasi: —</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- GRAFIK -->
+  <div class="card">
+    <div class="card-title">Riwayat level air (10 data terakhir)</div>
+    <canvas id="chartCanvas" height="70"></canvas>
+  </div>
+
+  <!-- LOG -->
+  <div class="card">
+    <div class="card-title">Log aktivitas</div>
+    <div id="logList">
+      <div class="log-item">
+        <span class="log-time">—</span>
+        <span class="log-msg" style="color:var(--muted);">Menunggu data dari Firebase...</span>
+      </div>
+    </div>
+  </div>
+
+</main>
+
+<footer>Smart Water Monitor — ESP32 + HC-SR04 + DHT22 &nbsp;|&nbsp; dibuat dengan Firebase Realtime Database</footer>
+
+<script>
+// ─── STATE ───────────────────────────────────────────
+let chartData = [], chartLabels = [];
+let chart, db, fbApp;
+let notifGranted = false;
+let reservoirHeight = 20; // cm
+
+// ─── CHART ───────────────────────────────────────────
+function initChart() {
+  const ctx = document.getElementById('chartCanvas').getContext('2d');
+  chart = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels: chartLabels,
+      datasets: [{
+        label: 'Level air (%)',
+        data: chartData,
+        borderColor: '#1D9E75',
+        backgroundColor: 'rgba(29,158,117,0.08)',
+        borderWidth: 2,
+        pointRadius: 4,
+        pointBackgroundColor: '#1D9E75',
+        fill: true,
+        tension: 0.4
+      }]
+    },
+    options: {
+      responsive: true,
+      plugins: { legend: { display: false } },
+      scales: {
+        y: {
+          min: 0, max: 100,
+          ticks: { callback: v => v + '%', font: { size: 11 } },
+          grid: { color: 'rgba(0,0,0,0.05)' }
+        },
+        x: { ticks: { font: { size: 10 } }, grid: { display: false } }
+      }
+    }
+  });
+}
+
+// ─── UPDATE UI ────────────────────────────────────────
+function updateUI(data) {
+  const level = Math.round(data.level || 0);
+  const jarak = Math.round(data.jarak || 0);
+  const suhu = data.suhu !== undefined ? data.suhu.toFixed(1) : '—';
+  const lembap = data.kelembapan !== undefined ? Math.round(data.kelembapan) : '—';
+
+  document.getElementById('valLevel').textContent = level + '%';
+  document.getElementById('valJarak').textContent = 'Jarak: ' + jarak + ' cm';
+  document.getElementById('valSuhu').textContent = suhu + '°C';
+  document.getElementById('valLembap').textContent = lembap + '%';
+
+  const now = new Date();
+  const jam = now.getHours().toString().padStart(2,'0') + ':' + now.getMinutes().toString().padStart(2,'0') + ':' + now.getSeconds().toString().padStart(2,'0');
+  document.getElementById('lastUpdate').textContent = 'Update: ' + jam;
+
+  // Gauge
+  const arc = 236;
+  const offset = arc - Math.round((level / 100) * arc);
+  document.getElementById('gaugeFill').setAttribute('stroke-dashoffset', offset);
+  document.getElementById('gaugeText').textContent = level + '%';
+
+  // Reservoir visual (tinggi SVG area = 112px dari y:10 s/d y:122)
+  const fillH = Math.round((level / 100) * 112);
+  const fillY = 122 - fillH;
+  document.getElementById('rsvWater').setAttribute('y', fillY);
+  document.getElementById('rsvWater').setAttribute('height', fillH);
+  document.getElementById('rsvLabel').textContent = 'Level: ' + level + '%';
+
+  const volEst = Math.round(level / 100 * reservoirHeight);
+  document.getElementById('rsvEst').textContent = 'Estimasi: ~' + volEst + ' cm terisi';
+
+  // Status
+  const badge = document.getElementById('statusBadge');
+  const banner = document.getElementById('alarmBanner');
+  const gaugeFill = document.getElementById('gaugeFill');
+  const rsvWater = document.getElementById('rsvWater');
+
+  if (level >= 80) {
+    badge.className = 'badge badge-bahaya'; badge.textContent = '⚠️ Bahaya';
+    gaugeFill.setAttribute('stroke', '#E24B4A');
+    rsvWater.setAttribute('fill', '#E24B4A');
+    banner.className = 'alarm-banner bahaya show';
+    document.getElementById('alarmMsg').textContent = 'BAHAYA! Level air ' + level + '% — melewati batas maksimum!';
+    sendNotif('⚠️ Bahaya Level Air!', 'Level air mencapai ' + level + '% — segera periksa reservoir.');
+  } else if (level >= 60) {
+    badge.className = 'badge badge-peringatan'; badge.textContent = '⚡ Peringatan';
+    gaugeFill.setAttribute('stroke', '#BA7517');
+    rsvWater.setAttribute('fill', '#BA7517');
+    banner.className = 'alarm-banner peringatan show';
+    document.getElementById('alarmMsg').textContent = 'Peringatan! Level air ' + level + '% mendekati batas bahaya.';
+  } else {
+    badge.className = 'badge badge-aman'; badge.textContent = '✅ Aman';
+    gaugeFill.setAttribute('stroke', '#1D9E75');
+    rsvWater.setAttribute('fill', '#1D9E75');
+    banner.className = 'alarm-banner';
+  }
+
+  // Chart
+  chartData.push(level);
+  chartLabels.push(jam);
+  if (chartData.length > 10) { chartData.shift(); chartLabels.shift(); }
+  if (chart) {
+    chart.data.labels = chartLabels;
+    chart.data.datasets[0].data = chartData;
+    chart.update();
+  }
+
+  // Log
+  addLog(jam, level, data.status || (level >= 80 ? 'BAHAYA' : level >= 60 ? 'PERINGATAN' : 'AMAN'));
+}
+
+// ─── LOG ─────────────────────────────────────────────
+function addLog(jam, level, status) {
+  const list = document.getElementById('logList');
+  if (list.children.length === 1 && list.children[0].querySelector('.log-msg').style.color) {
+    list.innerHTML = '';
+  }
+  const cls = status === 'BAHAYA' ? 'badge-bahaya' : status === 'PERINGATAN' ? 'badge-peringatan' : 'badge-aman';
+  const item = document.createElement('div');
+  item.className = 'log-item';
+  item.innerHTML = `<span class="log-time">${jam}</span><span class="log-msg">Level air ${level}%</span><span class="badge ${cls}">${status}</span>`;
+  list.insertBefore(item, list.firstChild);
+  while (list.children.length > 10) list.removeChild(list.lastChild);
+}
+
+// ─── NOTIFIKASI ───────────────────────────────────────
+function requestNotif() {
+  if (!('Notification' in window)) { alert('Browser ini tidak mendukung notifikasi.'); return; }
+  Notification.requestPermission().then(p => {
+    notifGranted = p === 'granted';
+    document.getElementById('notifBtn').textContent = notifGranted ? '🔔 Notifikasi aktif' : '🔕 Notifikasi ditolak';
+  });
+}
+
+let lastNotifTime = 0;
+function sendNotif(title, body) {
+  if (!notifGranted) return;
+  const now = Date.now();
+  if (now - lastNotifTime < 30000) return; // max 1 notif per 30 detik
+  lastNotifTime = now;
+  new Notification(title, { body, icon: '' });
+}
+
+// ─── FIREBASE ────────────────────────────────────────
+function connectFirebase() {
+  const apiKey = document.getElementById('cfgApiKey').value.trim();
+  const databaseURL = document.getElementById('cfgDbUrl').value.trim();
+  const path = document.getElementById('cfgPath').value.trim() || '/reservoir';
+  reservoirHeight = parseInt(document.getElementById('cfgTinggi').value) || 20;
+
+  if (!apiKey || !databaseURL) {
+    alert('Isi API Key dan Database URL terlebih dahulu!');
+    return;
+  }
+
+  try {
+    if (fbApp) firebase.app().delete();
+  } catch(e) {}
+
+  fbApp = firebase.initializeApp({ apiKey, databaseURL });
+  db = firebase.database();
+
+  document.getElementById('connChip').className = 'chip chip-online';
+  document.getElementById('connChip').textContent = '● Online';
+  document.getElementById('configCard').style.opacity = '0.6';
+
+  db.ref(path).on('value', snapshot => {
+    const data = snapshot.val();
+    if (data) updateUI(data);
+  }, err => {
+    document.getElementById('connChip').className = 'chip chip-offline';
+    document.getElementById('connChip').textContent = '● Error: ' + err.code;
+  });
+}
+
+// ─── INIT ─────────────────────────────────────────────
+initChart();
+</script>
+</body>
+</html>
